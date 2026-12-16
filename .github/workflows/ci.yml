@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      # Embedded Postgres 17 and the processor simulator in-JVM; AwsFlowTest adds LocalStack (SNS/SQS) and
+      # Cassandra through Testcontainers, which the runner's Docker makes possible.
+      - run: ./mvnw -B verify
+      - name: Test counts
+        if: always()
+        run: |
+          for f in target/surefire-reports/*.txt; do
+            echo "::notice title=$(basename "$f" .txt | sed 's/com.vaibhavgaur.payments.//')::$(grep -m1 'Tests run' "$f")"
+          done
+      - name: Report failing tests as annotations
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for f in target/surefire-reports/*.txt; do
+            if grep -qE "FAILURE|ERROR" "$f"; then
+              msg=$( { grep -m3 -E "<<<" "$f"; grep -E "^Caused by|expected|Expect|but was" "$f" | tail -4 | cut -c1-600; } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"}{print}')
+              echo "::error title=$(basename "$f" .txt)::${msg}"
+            fi
+          done
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: fmt
+        run: |
+          if ! terraform fmt -check -recursive -diff > fmt.diff; then
+            echo "::error title=terraform fmt::$(sed 's/%/%25/g' fmt.diff | head -60 | awk 'BEGIN{ORS="%0A"}{print}')"
+            exit 1
+          fi
+      # No backend and no credentials: validate checks syntax, types and references, not what AWS would do.
+      - run: terraform init -backend=false -input=false
+      - name: validate
+        run: |
+          if ! terraform validate -no-color > validate.out 2>&1; then
+            echo "::error title=terraform validate::$(sed 's/%/%25/g' validate.out | head -60 | awk 'BEGIN{ORS="%0A"}{print}')"
+            exit 1
+          fi
+          cat validate.out
+
+  load-test:
+    name: Load test (k6) and reconciliation
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the stack
+        run: docker compose up -d --build --wait app
+      - name: Run k6
+        run: |
+          mkdir -p loadtest/results
+          docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/loadtest:/scripts" \
+            -e BASE_URL=http://localhost:8080 -e AUTH_URL=http://localhost:9000 -e TARGET_RPS=100 \
+            grafana/k6 run --summary-export=/scripts/results/summary.json /scripts/payments.js
+      - name: Publish k6 results
+        if: always()
+        run: |
+          f=loadtest/results/summary.json
+          [ -f "$f" ] || { echo "::warning title=k6 results::no summary file was written"; exit 0; }
+          ms() { jq -r "(.metrics[\"$1\"][\"$2\"] // 0) * 100 | round / 100" "$f"; }
+          {
+            echo "### k6 results (shared GitHub runner; API container: 2 CPU / 1 GB)"
+            echo "| metric | value |"
+            echo "|---|---|"
+            echo "| requests | $(jq '.metrics.http_reqs.count' "$f") ($(jq '.metrics.http_reqs.rate|floor' "$f")/s) |"
+            echo "| POST /v1/payments p50 / p95 / p99 | $(ms 'http_req_duration{op:pay}' med) / $(ms 'http_req_duration{op:pay}' 'p(95)') / $(ms 'http_req_duration{op:pay}' 'p(99)') ms |"
+            echo "| refund p95 | $(ms 'http_req_duration{op:refund}' 'p(95)') ms |"
+            echo "| failed requests | $(jq '.metrics.http_req_failed.value*10000|round/100' "$f") % |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=k6 results::requests=$(jq '.metrics.http_reqs.count' "$f") rps=$(jq '.metrics.http_reqs.rate|floor' "$f") pay_p50=$(ms 'http_req_duration{op:pay}' med)ms pay_p95=$(ms 'http_req_duration{op:pay}' 'p(95)')ms pay_p99=$(ms 'http_req_duration{op:pay}' 'p(99)')ms refund_p95=$(ms 'http_req_duration{op:refund}' 'p(95)')ms graphql_p95=$(ms 'http_req_duration{op:graphql}' 'p(95)')ms failed=$(jq '.metrics.http_req_failed.value*10000|round/100' "$f")%"
+          echo "::notice title=k6 correctness::replay_mismatch=$(jq '.metrics.replay_mismatch.count // 0' "$f") retried_keys=$(jq '.metrics["http_reqs{op:retry}"].count // "n/a"' "$f") unknown_outcomes=$(jq '.metrics.unknown_outcomes.count // 0' "$f") checks_passed=$(jq '.metrics.checks.passes' "$f") checks_failed=$(jq '.metrics.checks.fails' "$f")"
+      - name: Wait for everything to settle, then reconcile
+        run: |
+          # UNKNOWN items settle on the reconciler's next round; items left PROCESSING settle after 30 s.
+          for i in $(seq 1 120); do
+            r=$(curl -s localhost:8080/internal/reconciliation)
+            [ "$(echo "$r" | jq .ok)" = "true" ] && break
+            sleep 1
+          done
+          echo "$r" | jq .
+          echo "::notice title=reconciliation::ok=$(echo "$r" | jq .ok) checks=$(echo "$r" | jq -c .checks) waited_s=$i"
+          echo "::notice title=money::$(echo "$r" | jq -c '{ours, history_rows}') processor=$(echo "$r" | jq -c .processor)"
+          echo "::notice title=statuses::payments=$(echo "$r" | jq -c .payments_by_status) refunds=$(echo "$r" | jq -c .refunds_by_status)"
+          [ "$(echo "$r" | jq .ok)" = "true" ] || { echo "::error title=reconciliation::the three views of the money disagree"; exit 1; }
+      - name: Metrics after the run
+        if: always()
+        run: |
+          m=$(curl -s localhost:8080/actuator/prometheus)
+          echo "::notice title=processor calls::$(echo "$m" | grep -E '^payments_processor_calls_total' | sed -E 's/.*op="([^"]+)",outcome="([^"]+)".* ([0-9.E]+)$/\1:\2=\3/' | sort | tr '\n' ' ')"
+          echo "::notice title=retries and settlement::$(echo "$m" | grep -E '^payments_(processor_retries|settled)_total' | sed -E 's/^payments_//; s/\{[^}]*by="([^"]+)",kind="([^"]+)",status="([^"]+)"[^}]*\}/[\2 \3 by \1]/; s/\{[^}]*op="([^"]+)"[^}]*\}/[\1]/' | tr '\n' ' ')"
+          echo "::notice title=consumers::$(echo "$m" | grep -E '^payments_consumer_messages_total' | sed -E 's/.*consumer="([^"]+)",result="([^"]+)".* ([0-9.E]+)$/\1:\2=\3/' | tr '\n' ' ')"
+          dlq() { docker compose exec -T localstack awslocal sqs get-queue-attributes --queue-url "http://localhost:4566/000000000000/$1" --attribute-names ApproximateNumberOfMessages --query 'Attributes.ApproximateNumberOfMessages' --output text 2>/dev/null || echo "?"; }
+          echo "::notice title=dead-letter queues::history=$(dlq payment-history-dlq.fifo) notifications=$(dlq merchant-notifications-dlq.fifo)"
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: k6-summary
+          path: loadtest/results/
+          if-no-files-found: ignore
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs app auth psp localstack --tail 150
+      - if: always()
+        run: docker compose down -v

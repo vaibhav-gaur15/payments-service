@@ -1,0 +1,18 @@
+# Activated in ECS with SPRING_PROFILES_ACTIVE=aws. Everything AWS-specific that is not an env var lives here.
+spring:
+  flyway:
+    locations: classpath:db/migration   # no demo merchants in a real environment
+  cassandra:
+    # Amazon Keyspaces: TLS on 9142, IAM auth via the task role (SigV4), datacenter = the region name.
+    contact-points: cassandra.${AWS_REGION}.amazonaws.com:9142
+    local-datacenter: ${AWS_REGION}
+    ssl:
+      enabled: true
+    config: classpath:keyspaces-driver.conf
+
+app:
+  aws:
+    endpoint: ""
+    create-resources: false   # Terraform owns the topic and queues
+  cassandra:
+    create-schema: false      # Terraform owns the keyspace and table

@@ -1,0 +1,96 @@
+server:
+  port: ${PORT:9000}
+spring:
+  application:
+    name: auth-server
+  security:
+    oauth2:
+      authorizationserver:
+        # Every token says it comes from here, whichever address the client used to reach us.
+        issuer: ${AUTH_ISSUER:http://localhost:9000}
+        client:
+          merchant-a:
+            registration:
+              client-id: merchant-a
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-a"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-b:
+            registration:
+              client-id: merchant-b
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-b"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-c:
+            registration:
+              client-id: merchant-c
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-c"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-d:
+            registration:
+              client-id: merchant-d
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-d"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-e:
+            registration:
+              client-id: merchant-e
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-e"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-f:
+            registration:
+              client-id: merchant-f
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-f"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-g:
+            registration:
+              client-id: merchant-g
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-g"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+          merchant-h:
+            registration:
+              client-id: merchant-h
+              # Demo secret for local runs only; in AWS, Cognito issues and stores client secrets.
+              client-secret: "{noop}${DEMO_CLIENT_SECRET:local-dev-secret}-h"
+              client-authentication-methods: [client_secret_basic, client_secret_post]
+              authorization-grant-types: [client_credentials]
+              scopes: [payments/write, payments/read]
+            token:
+              access-token-time-to-live: 15m
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

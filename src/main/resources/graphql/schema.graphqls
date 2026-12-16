@@ -1,0 +1,53 @@
+"""
+Read API for a merchant dashboard: one round trip for a payment with its refunds, a day's activity, and the
+day's totals. The merchant always comes from the access token.
+"""
+type Query {
+  payment(id: ID!): Payment
+  "A day's events (UTC), newest first, from the transaction history store (Cassandra / Keyspaces)."
+  activity(day: String!, first: Int = 50): [ActivityEntry!]!
+  dailySummary(day: String!): DailySummary!
+}
+
+"64-bit integer: amounts in minor units can exceed GraphQL's 32-bit Int."
+scalar Long
+
+enum Status { PROCESSING SUCCEEDED FAILED UNKNOWN }
+
+type Payment {
+  id: ID!
+  amountMinor: Long!
+  currency: String!
+  status: Status!
+  failureReason: String
+  refundedMinor: Long!
+  createdAt: String!
+  refunds: [Refund!]!
+}
+
+type Refund {
+  id: ID!
+  amountMinor: Long!
+  status: Status!
+  failureReason: String
+  createdAt: String!
+}
+
+type ActivityEntry {
+  eventId: ID!
+  type: String!
+  paymentId: ID!
+  refundId: ID
+  amountMinor: Long!
+  currency: String!
+  occurredAt: String!
+}
+
+type DailySummary {
+  day: String!
+  paymentsSucceeded: Int!
+  paymentsFailed: Int!
+  grossMinor: Long!
+  refundedMinor: Long!
+  netMinor: Long!
+}

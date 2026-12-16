@@ -1,0 +1,81 @@
+spring:
+  application:
+    name: payments-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/payments}
+    username: ${DB_USER:payments}
+    password: ${DB_PASSWORD:payments}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      connection-timeout: 2000
+  flyway:
+    # db/seed adds demo merchants; set FLYWAY_LOCATIONS=classpath:db/migration in real environments.
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/seed}
+  cassandra:
+    contact-points: ${CASSANDRA_CONTACT_POINTS:localhost:9042}
+    local-datacenter: ${CASSANDRA_DATACENTER:datacenter1}
+    request:
+      timeout: 2s
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Cognito: https://cognito-idp.<region>.amazonaws.com/<pool-id>; locally the auth role.
+          issuer-uri: ${OAUTH_ISSUER:http://localhost:9000}
+          jwk-set-uri: ${OAUTH_JWKS_URI:http://localhost:9000/oauth2/jwks}
+  graphql:
+    graphiql:
+      enabled: ${GRAPHIQL_ENABLED:false}
+
+server:
+  shutdown: graceful
+
+app:
+  processor:
+    base-url: ${PROCESSOR_URL:http://localhost:8090}
+    connect-timeout-ms: 500
+    read-timeout-ms: ${PROCESSOR_READ_TIMEOUT_MS:1000}
+    max-attempts: 3
+    backoff-base-ms: 100
+    backoff-cap-ms: 1000
+  reconciler:
+    interval-ms: 2000
+    stale-processing-seconds: 30
+  outbox:
+    poll-interval-ms: 50
+  aws:
+    enabled: ${AWS_ENABLED:true}
+    region: ${AWS_REGION:ap-south-1}
+    endpoint: ${AWS_ENDPOINT:}
+    create-resources: ${AWS_CREATE_RESOURCES:false}
+    topic-name: payment-events.fifo
+    history-queue-name: payment-history.fifo
+    notifications-queue-name: merchant-notifications.fifo
+    visibility-timeout-seconds: 30
+    max-receive-count: 5
+  cassandra:
+    enabled: ${CASSANDRA_ENABLED:true}
+    keyspace: payments_history
+    create-schema: ${CASSANDRA_CREATE_SCHEMA:false}
+  notifications:
+    fail-rate: ${NOTIFICATIONS_FAIL_RATE:0}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"

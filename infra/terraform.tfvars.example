@@ -1,0 +1,2 @@
+image           = "123456789012.dkr.ecr.ap-south-1.amazonaws.com/payments-service:abc1234"
+certificate_arn = "arn:aws:acm:ap-south-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"

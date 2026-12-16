@@ -1,0 +1,15 @@
+server:
+  port: ${PORT:8090}
+spring:
+  application:
+    name: processor-simulator
+psp:
+  unavailable-rate: ${PSP_UNAVAILABLE_RATE:0.05}
+  slow-rate: ${PSP_SLOW_RATE:0.02}
+  slow-millis: ${PSP_SLOW_MILLIS:3000}
+  latency-millis: ${PSP_LATENCY_MILLIS:20}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

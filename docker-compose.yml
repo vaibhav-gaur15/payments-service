@@ -1,0 +1,116 @@
+name: payments-service
+
+# The whole system on one machine. AWS pieces are stand-ins with the same APIs: LocalStack for SNS/SQS,
+# Apache Cassandra for Amazon Keyspaces, the "auth" role for Cognito, the "psp" role for a card processor.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  cassandra:
+    image: cassandra:5.0
+    environment:
+      MAX_HEAP_SIZE: 768M
+      HEAP_NEWSIZE: 128M
+    ports: ["9042:9042"]
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+
+  # Pinned: newer LocalStack images may need an account token.
+  localstack:
+    image: localstack/localstack:4.4
+    environment:
+      SERVICES: sns,sqs
+    ports: ["4566:4566"]
+    healthcheck:
+      test: ["CMD-SHELL", "awslocal sns list-topics > /dev/null && awslocal sqs list-queues > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # The same image in its other two roles.
+  auth:
+    build: .
+    image: payments-service:local
+    environment:
+      APP_ROLE: auth
+      AUTH_ISSUER: http://auth:9000   # the iss claim; the API checks it
+    ports: ["9000:9000"]
+
+  psp:
+    build: .
+    image: payments-service:local
+    environment:
+      APP_ROLE: psp
+      PSP_UNAVAILABLE_RATE: ${PSP_UNAVAILABLE_RATE:-0.05}
+      PSP_SLOW_RATE: ${PSP_SLOW_RATE:-0.02}
+      PSP_SLOW_MILLIS: ${PSP_SLOW_MILLIS:-3000}
+      PSP_LATENCY_MILLIS: ${PSP_LATENCY_MILLIS:-20}
+    ports: ["8090:8090"]
+
+  app:
+    build: .
+    image: payments-service:local
+    depends_on:
+      postgres: { condition: service_healthy }
+      cassandra: { condition: service_healthy }
+      localstack: { condition: service_healthy }
+      auth: { condition: service_started }
+      psp: { condition: service_started }
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payments
+      DB_USER: payments
+      DB_PASSWORD: payments
+      CASSANDRA_CONTACT_POINTS: cassandra:9042
+      CASSANDRA_CREATE_SCHEMA: "true"
+      AWS_ENDPOINT: http://localstack:4566
+      AWS_REGION: ap-south-1
+      AWS_CREATE_RESOURCES: "true"
+      OAUTH_ISSUER: http://auth:9000
+      OAUTH_JWKS_URI: http://auth:9000/oauth2/jwks
+      PROCESSOR_URL: http://psp:8090
+      NOTIFICATIONS_FAIL_RATE: ${NOTIFICATIONS_FAIL_RATE:-0.01}
+      GRAPHIQL_ENABLED: "true"
+    ports: ["8080:8080"]
+    # Fixed resources so load-test numbers mean something and can be compared.
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080 && printf \"GET /actuator/health/readiness HTTP/1.0\r\n\r\n\" >&3 && grep -q UP <&3'"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes: [./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["9090:9090"]
+    depends_on: [app]
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
