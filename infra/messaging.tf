@@ -32,7 +32,7 @@ resource "aws_sqs_queue" "consumer" {
   visibility_timeout_seconds = 30
   receive_wait_time_seconds  = 20
   sqs_managed_sse_enabled    = true
-  redrive_policy             = jsonencode({
+  redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dlq[each.key].arn
     maxReceiveCount     = 5
   })
@@ -41,8 +41,8 @@ resource "aws_sqs_queue" "consumer" {
 resource "aws_sqs_queue_policy" "from_topic" {
   for_each  = local.consumers
   queue_url = aws_sqs_queue.consumer[each.key].id
-  policy    = jsonencode({
-    Version   = "2012-10-17"
+  policy = jsonencode({
+    Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Principal = { Service = "sns.amazonaws.com" }

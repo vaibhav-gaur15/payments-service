@@ -32,10 +32,10 @@ resource "aws_service_discovery_service" "psp" {
 
 locals {
   issuer = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.merchants.id}"
-  log    = {
+  log = {
     for role in ["api", "psp"] : role => {
       logDriver = "awslogs"
-      options   = {
+      options = {
         awslogs-group         = aws_cloudwatch_log_group.app[role].name
         awslogs-region        = var.region
         awslogs-stream-prefix = role
@@ -61,7 +61,7 @@ resource "aws_ecs_task_definition" "api" {
     image        = var.image
     essential    = true
     portMappings = [{ containerPort = 8080, protocol = "tcp" }]
-    environment  = [
+    environment = [
       { name = "APP_ROLE", value = "api" },
       { name = "SPRING_PROFILES_ACTIVE", value = "aws" },
       { name = "AWS_REGION", value = var.region },
