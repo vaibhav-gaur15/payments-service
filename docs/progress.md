@@ -38,4 +38,4 @@ gate). Performance numbers in the README come from
 
 ### Still to do
 
-- Add a payments-service card to the portfolio site.
+- Added to the portfolio site (2026-12-17).
