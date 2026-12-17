@@ -48,12 +48,18 @@ class AwsFlowTest {
 	@Container
 	static final CassandraContainer CASSANDRA = new CassandraContainer("cassandra:5.0");
 
+	// Its own database and processor: its history goes to Cassandra, the other classes' to memory, and the
+	// reconciliation report compares all of a database's payments with one history store.
+	static final String DB_URL = IntegrationTest.createDatabase("aws_flow");
+
+	static final String PROCESSOR_URL = IntegrationTest.startProcessor();
+
 	@DynamicPropertySource
 	static void properties(DynamicPropertyRegistry registry) {
-		registry.add("spring.datasource.url", () -> IntegrationTest.POSTGRES.getJdbcUrl("postgres", "postgres"));
+		registry.add("spring.datasource.url", () -> DB_URL);
 		registry.add("spring.datasource.username", () -> "postgres");
 		registry.add("spring.datasource.password", () -> "");
-		registry.add("app.processor.base-url", () -> IntegrationTest.PROCESSOR_URL);
+		registry.add("app.processor.base-url", () -> PROCESSOR_URL);
 		registry.add("app.aws.endpoint", () -> LOCALSTACK.getEndpoint().toString());
 		registry.add("app.aws.region", LOCALSTACK::getRegion);
 		registry.add("spring.cassandra.contact-points",
@@ -82,7 +88,7 @@ class AwsFlowTest {
 
 	@Test
 	void eventsReachCassandraThroughSnsAndSqsAndFailingDeliveriesEndInTheDeadLetterQueue() throws Exception {
-		IntegrationTest.faults(Map.of("failNext", 0, "slowNext", 0));
+		IntegrationTest.faults(PROCESSOR_URL, Map.of("failNext", 0, "slowNext", 0));
 		var merchant = ApiClient.merchant(mvc, json, "merchant-h");
 		String p = merchant.pay(key(), 50_000).text("id");
 		merchant.refund(p, key(), 10_000);

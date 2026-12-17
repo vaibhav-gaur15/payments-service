@@ -59,7 +59,30 @@ public abstract class IntegrationTest {
 
 	/** e.g. faults(Map.of("failNext", 2)) makes the processor's next two calls answer 503. */
 	protected static void faults(Map<String, Object> faults) {
-		RestClient.create(PROCESSOR_URL).post().uri("/admin/faults").body(faults).retrieve().toBodilessEntity();
+		faults(PROCESSOR_URL, faults);
+	}
+
+	static void faults(String processorUrl, Map<String, Object> faults) {
+		RestClient.create(processorUrl).post().uri("/admin/faults").body(faults).retrieve().toBodilessEntity();
+	}
+
+	/** A processor of its own, for a test class whose books must not mix with the others'. */
+	static String startProcessor() {
+		var ctx = ProcessorSimulatorApplication.builder()
+			.run("--server.port=0", "--psp.unavailable-rate=0", "--psp.slow-rate=0", "--psp.slow-millis=600",
+					"--psp.latency-millis=0");
+		return "http://localhost:" + ctx.getEnvironment().getProperty("local.server.port");
+	}
+
+	/** A database of its own in the shared Postgres, for the same reason. Flyway migrates it on startup. */
+	static String createDatabase(String name) {
+		try (var c = POSTGRES.getPostgresDatabase().getConnection(); var st = c.createStatement()) {
+			st.execute("create database " + name);
+		}
+		catch (java.sql.SQLException ex) {
+			throw new IllegalStateException(ex);
+		}
+		return POSTGRES.getJdbcUrl("postgres", name);
 	}
 
 }
