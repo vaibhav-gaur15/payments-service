@@ -89,7 +89,7 @@ jobs:
         run: |
           mkdir -p loadtest/results
           docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/loadtest:/scripts" \
-            -e BASE_URL=http://localhost:8080 -e AUTH_URL=http://localhost:9000 -e TARGET_RPS=100 \
+            -e BASE_URL=http://localhost:8080 -e AUTH_URL=http://localhost:9000 -e TARGET_RPS=100 -e DURATION=120s \
             grafana/k6 run --summary-export=/scripts/results/summary.json /scripts/payments.js
       - name: Publish k6 results
         if: always()
@@ -128,7 +128,11 @@ jobs:
           echo "::notice title=processor calls::$(echo "$m" | grep -E '^payments_processor_calls_total' | sed -E 's/.*op="([^"]+)",outcome="([^"]+)".* ([0-9.E]+)$/\1:\2=\3/' | sort | tr '\n' ' ')"
           echo "::notice title=retries and settlement::$(echo "$m" | grep -E '^payments_(processor_retries|settled)_total' | sed -E 's/^payments_//; s/\{[^}]*by="([^"]+)",kind="([^"]+)",status="([^"]+)"[^}]*\}/[\2 \3 by \1]/; s/\{[^}]*op="([^"]+)"[^}]*\}/[\1]/' | tr '\n' ' ')"
           echo "::notice title=consumers::$(echo "$m" | grep -E '^payments_consumer_messages_total' | sed -E 's/.*consumer="([^"]+)",result="([^"]+)".* ([0-9.E]+)$/\1:\2=\3/' | tr '\n' ' ')"
-          dlq() { docker compose exec -T localstack awslocal sqs get-queue-attributes --queue-url "http://localhost:4566/000000000000/$1" --attribute-names ApproximateNumberOfMessages --query 'Attributes.ApproximateNumberOfMessages' --output text 2>/dev/null || echo "?"; }
+          dlq() {
+            docker compose exec -T localstack sh -c "awslocal --region ap-south-1 sqs get-queue-attributes \
+              --queue-url \$(awslocal --region ap-south-1 sqs get-queue-url --queue-name $1 --query QueueUrl --output text) \
+              --attribute-names ApproximateNumberOfMessages --query Attributes.ApproximateNumberOfMessages --output text" 2>&1 | tail -1
+          }
           echo "::notice title=dead-letter queues::history=$(dlq payment-history-dlq.fifo) notifications=$(dlq merchant-notifications-dlq.fifo)"
       - if: always()
         uses: actions/upload-artifact@v5

@@ -32,9 +32,15 @@ export const options = {
     },
   },
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
+  // The per-operation thresholds are loose on purpose: they exist so k6 exports each operation's numbers.
   thresholds: {
     http_req_failed: ['rate<0.01'],
     replay_mismatch: ['count==0'],
+    'http_req_duration{op:pay}': ['p(95)<2000'],
+    'http_req_duration{op:refund}': ['p(95)<2000'],
+    'http_req_duration{op:get}': ['p(95)<1000'],
+    'http_req_duration{op:graphql}': ['p(95)<2000'],
+    'http_reqs{op:retry}': ['count>=0'],
   },
 };
 
